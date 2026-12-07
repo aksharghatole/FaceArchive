@@ -1,6 +1,8 @@
+from io import BytesIO
+
 import numpy as np
 import pytest
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageOps
 
 from facearchive.perceptual import hamming_distance, perceptual_hash
 
@@ -26,6 +28,18 @@ def test_perceptual_hash_tolerates_small_brightness_change():
         np.clip(np.asarray(image, dtype=np.int16) + 18, 0, 255).astype(np.uint8)
     )
     assert hamming_distance(perceptual_hash(image), perceptual_hash(brighter)) <= 8
+
+
+def test_perceptual_hash_normalizes_exif_orientation():
+    image = patterned_image()
+    exif = image.getexif()
+    exif[274] = 6
+    encoded = BytesIO()
+    image.save(encoded, format="JPEG", quality=95, exif=exif)
+    encoded.seek(0)
+
+    with Image.open(encoded) as loaded:
+        assert perceptual_hash(loaded) == perceptual_hash(ImageOps.exif_transpose(loaded))
 
 
 def test_hamming_distance_validates_hash_range():
