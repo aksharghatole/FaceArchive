@@ -3,11 +3,10 @@
 These hashes are candidate-generation signals, not proof that two photos depict
 the same scene. Callers must keep results reviewable and never auto-delete files.
 """
-
 from math import pi
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 HASH_SIZE = 8
 _DCT_SIZE = 32
@@ -15,8 +14,9 @@ _DCT_SIZE = 32
 
 def perceptual_hash(image: Image.Image) -> int:
     """Return a 64-bit DCT perceptual hash for an image-like Pillow object."""
+    oriented = ImageOps.exif_transpose(image)
     pixels = np.asarray(
-        image.convert("L").resize((_DCT_SIZE, _DCT_SIZE), Image.Resampling.LANCZOS),
+        oriented.convert("L").resize((_DCT_SIZE, _DCT_SIZE), Image.Resampling.LANCZOS),
         dtype=np.float32,
     )
     frequencies = np.arange(HASH_SIZE, dtype=np.float32)
