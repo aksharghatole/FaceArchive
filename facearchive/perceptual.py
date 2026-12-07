@@ -3,6 +3,8 @@
 These hashes are candidate-generation signals, not proof that two photos depict
 the same scene. Callers must keep results reviewable and never auto-delete files.
 """
+
+
 from math import pi
 
 import numpy as np
