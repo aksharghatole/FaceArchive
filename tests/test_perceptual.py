@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw, ImageOps
 
-from facearchive.perceptual import hamming_distance, perceptual_hash
+from facearchive.perceptual import candidate_pairs, hamming_distance, perceptual_hash
 
 
 def patterned_image():
@@ -48,3 +48,24 @@ def test_hamming_distance_validates_hash_range():
         hamming_distance(-1, 0)
     with pytest.raises(ValueError):
         hamming_distance(1 << 64, 0)
+
+
+def test_candidate_pairs_returns_only_verified_pairs_in_stable_order():
+    hashes = {30: 1 << 16, 20: 1, 10: 0}
+
+    assert candidate_pairs(hashes, max_distance=1) == [(10, 20), (10, 30)]
+
+
+def test_candidate_pairs_enforces_threshold_and_comparison_budget():
+    with pytest.raises(ValueError):
+        candidate_pairs({}, max_distance=8)
+
+    with pytest.raises(ValueError, match="candidate limit"):
+        candidate_pairs({1: 0, 2: 0, 3: 0}, max_candidates=23)
+
+
+def test_candidate_pairs_validates_hashes_even_without_any_images():
+    with pytest.raises(ValueError, match="64 bits"):
+        candidate_pairs({1: 1 << 64})
+    with pytest.raises(TypeError, match="Image IDs"):
+        candidate_pairs({"one": 0})
