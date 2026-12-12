@@ -69,3 +69,15 @@ def test_candidate_pairs_validates_hashes_even_without_any_images():
         candidate_pairs({1: 1 << 64})
     with pytest.raises(TypeError, match="Image IDs"):
         candidate_pairs({"one": 0})
+
+
+def test_candidate_pairs_keeps_seven_bit_boundary_and_excludes_eight_bits():
+    seven_bits = sum(1 << (band * 8) for band in range(7))
+    eight_bits = seven_bits | (1 << 56)
+    hashes = {1: 0, 2: seven_bits, 3: eight_bits}
+
+    candidates = set(candidate_pairs(hashes, max_distance=7))
+
+    # At distance seven the hashes still share one exact 8-bit band.
+    assert (1, 2) in candidates
+    assert (1, 3) not in candidates
