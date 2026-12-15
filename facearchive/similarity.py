@@ -122,8 +122,14 @@ def scan_similarity(library, cancelled, progress, report_issue):
                         SELECT id, mtime, size, ?, ? FROM photos
                         WHERE id = ? AND path = ? AND mtime = ? AND size = ?
                         """,
-                        (HASH_VERSION, value.to_bytes(8, "big"), row["id"],
-                         row["path"], row["mtime"], row["size"]),
+                        (
+                            HASH_VERSION,
+                            value.to_bytes(8, "big"),
+                            row["id"],
+                            row["path"],
+                            row["mtime"],
+                            row["size"],
+                        ),
                     )
                 total += cursor.rowcount
                 progress(total)
