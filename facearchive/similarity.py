@@ -135,3 +135,24 @@ def scan_similarity(library, cancelled, progress, report_issue):
                 progress(total)
             after = rows[-1]["id"]
     return total
+
+
+def load_similarity_index(library, cancelled):
+    """Build an index from current-version hashes matching indexed photo identity."""
+    index = SimilarityIndex()
+    with library.connect() as db:
+        rows = db.execute(
+            """
+            SELECT h.photo_id, h.hash FROM photo_similarity h
+            JOIN photos p ON p.id = h.photo_id
+            WHERE h.version = ? AND h.mtime = p.mtime AND h.size = p.size
+            ORDER BY h.photo_id
+            """,
+            (HASH_VERSION,),
+        )
+        for row in rows:
+            if cancelled():
+                return None
+            if len(row["hash"]) == 8:
+                index.add(row["photo_id"], int.from_bytes(row["hash"], "big"))
+    return None if cancelled() else index
