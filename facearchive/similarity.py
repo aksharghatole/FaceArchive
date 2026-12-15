@@ -58,6 +58,20 @@ class SimilarityIndex:
             if (delta := (value ^ self._hashes[photo_id]).bit_count()) <= distance
         }
 
+    def review_pairs(self, cancelled, distance=3):
+        """Yield each unordered candidate pair once, with its Hamming distance."""
+        if not 0 <= distance <= 3:
+            raise ValueError("Supported Hamming distance is 0 to 3")
+        for photo_id in sorted(self._hashes):
+            if cancelled():
+                return
+            value = self._hashes[photo_id]
+            for other_id, delta in sorted(self.candidates(value, distance).items()):
+                if cancelled():
+                    return
+                if other_id > photo_id:
+                    yield photo_id, other_id, delta
+
 
 def hash_photo(path, mtime, size, cancelled):
     """Read a verified indexed original without writing to disk."""

@@ -22,3 +22,13 @@ def test_replacing_hash_removes_old_candidate():
     index.add(1, 0)
     index.add(1, (1 << 64) - 1)
     assert index.candidates(0) == {}
+
+
+def test_review_pairs():
+    index = SimilarityIndex()
+    index.add(3, 15)
+    index.add(1, 0)
+    index.add(2, 7)
+    assert list(index.review_pairs(lambda: False)) == [(1, 2, 3), (2, 3, 1)]
+    assert list(index.review_pairs(lambda: False, distance=1)) == [(2, 3, 1)]
+    assert list(index.review_pairs(lambda: True)) == []
