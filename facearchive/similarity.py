@@ -111,8 +111,10 @@ def scan_similarity(library, cancelled, progress, report_issue):
                 except (OSError, ValueError, Image.DecompressionBombError) as error:
                     report_issue("Visual similarity", path, error)
                     continue
-                if value is None or cancelled():
+                if cancelled():
                     break
+                if value is None:
+                    continue
                 with db:
                     cursor = db.execute(
                         """
