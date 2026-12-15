@@ -261,7 +261,8 @@ def test_existing_database_migrates_without_losing_records(tmp_path):
     assert row["path"] == "test.jpg"
     assert row["content_hash"] is None
     with library.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert db.execute("SELECT count(*) FROM photo_similarity").fetchone()[0] == 0
 
 
 def test_duplicates_filter_caches_hashes_and_invalidates_changed_copies(archive):
