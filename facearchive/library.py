@@ -42,6 +42,15 @@ CREATE INDEX photos_captured ON photos(captured_on, id) WHERE captured_on IS NOT
 PRAGMA user_version = 3;
 """
 
+SIMILARITY_MIGRATION = """
+CREATE TABLE photo_similarity (
+    photo_id INTEGER PRIMARY KEY REFERENCES photos ON DELETE CASCADE,
+    mtime INTEGER NOT NULL, size INTEGER NOT NULL,
+    version TEXT NOT NULL, hash BLOB NOT NULL
+);
+PRAGMA user_version = 4;
+"""
+
 DUPLICATE_FILTER = """
 p.content_hash IS NOT NULL AND EXISTS (
     SELECT 1 FROM photos copy WHERE copy.content_hash = p.content_hash
@@ -59,9 +68,11 @@ class Library:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3):
+            if version not in (0, 1, 2, 3, 4):
                 raise RuntimeError(f"Unsupported library version {version}")
-            migrations = (SCHEMA, DUPLICATE_MIGRATION, TIMELINE_MIGRATION)[version:]
+            migrations = (SCHEMA, DUPLICATE_MIGRATION, TIMELINE_MIGRATION, SIMILARITY_MIGRATION)[
+                version:
+            ]
             if migrations:
                 db.executescript("BEGIN;\n" + "\n".join(migrations) + "\nCOMMIT;")
 

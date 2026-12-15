@@ -2,6 +2,7 @@
 
 import os
 from collections import defaultdict
+from pathlib import Path
 
 from PIL import Image, ImageOps
 
@@ -82,3 +83,55 @@ def hash_photo(path, mtime, size, cancelled):
         ):
             raise OSError("Photo changed while hashing")
         return value
+
+
+def scan_similarity(library, cancelled, progress, report_issue):
+    """Populate missing or stale hashes in bounded batches; never alter originals."""
+    after = total = 0
+    with library.connect() as db:
+        while not cancelled():
+            rows = db.execute(
+                """
+                SELECT p.id, p.path, p.mtime, p.size FROM photos p
+                LEFT JOIN photo_similarity h ON h.photo_id = p.id
+                WHERE p.id > ? AND (h.photo_id IS NULL OR h.mtime != p.mtime
+                    OR h.size != p.size OR h.version != ?)
+                ORDER BY p.id LIMIT 32
+                """,
+                (after, HASH_VERSION),
+            ).fetchall()
+            if not rows:
+                break
+            for row in rows:
+                if cancelled():
+                    break
+                path = Path(row["path"])
+                try:
+                    value = hash_photo(path, row["mtime"], row["size"], cancelled)
+                except (OSError, ValueError, Image.DecompressionBombError) as error:
+                    report_issue("Visual similarity", path, error)
+                    continue
+                if cancelled():
+                    break
+                if value is None:
+                    continue
+                with db:
+                    cursor = db.execute(
+                        """
+                        INSERT OR REPLACE INTO photo_similarity
+                        SELECT id, mtime, size, ?, ? FROM photos
+                        WHERE id = ? AND path = ? AND mtime = ? AND size = ?
+                        """,
+                        (
+                            HASH_VERSION,
+                            value.to_bytes(8, "big"),
+                            row["id"],
+                            row["path"],
+                            row["mtime"],
+                            row["size"],
+                        ),
+                    )
+                total += cursor.rowcount
+                progress(total)
+            after = rows[-1]["id"]
+    return total
