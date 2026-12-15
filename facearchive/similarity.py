@@ -1,8 +1,11 @@
 """Local visual similarity primitives; matches are review candidates, not proof."""
 
+import os
 from collections import defaultdict
 
 from PIL import Image, ImageOps
+
+from facearchive.scanner import MAX_PIXELS, open_original, ordinary
 
 HASH_VERSION = "dhash64-v1"
 
@@ -53,3 +56,29 @@ class SimilarityIndex:
             for photo_id in ids
             if (delta := (value ^ self._hashes[photo_id]).bit_count()) <= distance
         }
+
+
+def hash_photo(path, mtime, size, cancelled):
+    """Read a verified indexed original without writing to disk."""
+    if cancelled():
+        return None
+    if path.resolve(strict=True) != path:
+        raise OSError("Photo path now resolves to a different location")
+    with open_original(path) as stream:
+        initial = os.fstat(stream.fileno())
+        if (initial.st_mtime_ns, initial.st_size) != (mtime, size):
+            raise OSError("Photo changed since indexing")
+        with Image.open(stream) as image:
+            if image.width * image.height > MAX_PIXELS:
+                raise ValueError("Image exceeds the decoding limit")
+            value = visual_hash(image)
+        if cancelled():
+            return None
+        current = path.lstat()
+        if (
+            not ordinary(current)
+            or not os.path.samestat(initial, current)
+            or (current.st_mtime_ns, current.st_size) != (mtime, size)
+        ):
+            raise OSError("Photo changed while hashing")
+        return value
