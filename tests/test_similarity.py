@@ -32,3 +32,15 @@ def test_review_pairs():
     assert list(index.review_pairs(lambda: False)) == [(1, 2, 3), (2, 3, 1)]
     assert list(index.review_pairs(lambda: False, distance=1)) == [(2, 3, 1)]
     assert list(index.review_pairs(lambda: True)) == []
+
+
+def test_dense_bands_emit_each_pair_once():
+    index = SimilarityIndex()
+    for photo_id in range(10):
+        index.add(photo_id, 0)
+    assert list(index.review_pairs(lambda: False)) == [
+        (left, right, 0) for left in range(10) for right in range(left + 1, 10)
+    ]
+    pairs = index.review_pairs(lambda: False)
+    assert next(pairs) == (0, 1, 0)
+    pairs.close()
