@@ -66,11 +66,20 @@ class SimilarityIndex:
             if cancelled():
                 return
             value = self._hashes[photo_id]
-            for other_id, delta in sorted(self.candidates(value, distance).items()):
-                if cancelled():
-                    return
-                if other_id > photo_id:
-                    yield photo_id, other_id, delta
+            # Visit matching bands without materializing a union of candidate IDs.
+            keys = self._keys(value)
+            for band, key in enumerate(keys):
+                for other_id in sorted(self._bands.get(key, ())):
+                    if cancelled():
+                        return
+                    if other_id <= photo_id:
+                        continue
+                    other = self._hashes[other_id]
+                    if any(previous in self._keys(other) for previous in keys[:band]):
+                        continue
+                    delta = (value ^ other).bit_count()
+                    if delta <= distance:
+                        yield photo_id, other_id, delta
 
 
 def hash_photo(path, mtime, size, cancelled):
