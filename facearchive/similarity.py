@@ -62,6 +62,7 @@ class SimilarityIndex:
         """Yield each unordered candidate pair once, with its Hamming distance."""
         if not 0 <= distance <= 3:
             raise ValueError("Supported Hamming distance is 0 to 3")
+        ordered_bands = {}
         for photo_id in sorted(self._hashes):
             if cancelled():
                 return
@@ -69,7 +70,11 @@ class SimilarityIndex:
             # Visit matching bands without materializing a union of candidate IDs.
             keys = self._keys(value)
             for band, key in enumerate(keys):
-                for other_id in sorted(self._bands.get(key, ())):
+                if cancelled():
+                    return
+                if key not in ordered_bands:
+                    ordered_bands[key] = sorted(self._bands.get(key, ()))
+                for other_id in ordered_bands[key]:
                     if cancelled():
                         return
                     if other_id <= photo_id:
