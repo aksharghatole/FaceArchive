@@ -32,6 +32,10 @@ def test_incremental_cache(tmp_path):
     with library.connect() as db:
         db.execute("UPDATE photo_similarity SET version = 'old'")
     assert run() == 1
+    with library.connect() as db:
+        db.execute("UPDATE photo_similarity SET hash = ?", (b"bad",))
+    assert run() == 1
+    assert run() == 0
     library.remove_folder(folder)
     with library.connect() as db:
         assert db.execute("SELECT count(*) FROM photo_similarity").fetchone()[0] == 0
