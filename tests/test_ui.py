@@ -198,3 +198,31 @@ def test_timeline_selection_and_navigation(tmp_path, monkeypatch):
     window.previous_page.click()
     assert window.grid.item(0).text() == "a.jpg"
     window.close()
+
+
+def test_similarity_scan_review_candidates(tmp_path, monkeypatch):
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    library = Library(tmp_path / "data")
+    source = tmp_path / "photos"
+    source.mkdir()
+    library.add_folder(source)
+    write_photo(source / "first.png", "red")
+    write_photo(source / "second.png", "red")
+    window = Window(library)
+    window.find_similar.setChecked(True)
+    finish_scan(app, window)
+    assert "2 visual hashes updated" in window.statusBar().currentMessage()
+    photo, _ = window.grid.item(0).data(ui.ID_ROLE)
+    shown = []
+
+    def review(dialog):
+        results = dialog.findChild(ui.QListWidget)
+        shown.append(results.item(0).text())
+        assert results.count() == 1
+
+    monkeypatch.setattr(QDialog, "exec", review)
+    window.show_similar_photos(photo, window)
+    assert len(shown) == 1
+    assert "0 differing bits" in shown[0]
+    window.close()

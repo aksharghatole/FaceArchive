@@ -35,6 +35,15 @@ to see the other indexed paths. Files with visually similar content but differen
 bytes are outside this search. Results reflect the last scan, so rescan after
 external changes. Originals are read-only.
 
+## Visual similarity review
+
+Enable **Find similar photos** before scanning to cache a visual hash for each
+indexed image. Open a photo and choose **Review similar photos** to browse up
+to 50 cached candidates, ordered by distance, with thumbnails and paths. This
+search runs in the background and can be cancelled. Similarity is heuristic:
+unrelated images can have the same hash, and edited images may not match.
+Results reflect the last scan; originals are never moved, altered or deleted.
+
 ## Models
 
 The executable built by CI includes both models and their license files. For a source installation, download them on a connected development machine and copy the output to the model folder. The fetch script checks the SHA-256 digest of each ONNX file. The model folder can also be populated from offline media.

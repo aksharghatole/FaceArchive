@@ -1,5 +1,6 @@
 """Local visual similarity primitives; matches are review candidates, not proof."""
 
+import heapq
 import os
 from collections import defaultdict
 from pathlib import Path
@@ -184,3 +185,48 @@ def load_similarity_index(library, cancelled):
             if len(row["hash"]) == 8:
                 index.add(row["photo_id"], int.from_bytes(row["hash"], "big"))
     return None if cancelled() else index
+
+
+def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
+    """Return bounded (distance, id, path, thumbnail) matches to one cached photo.
+
+    None means there is no current anchor hash. Search the cache in a consistent
+    read transaction; never reopen originals or build a full in-memory index.
+    """
+    if limit < 1 or not 0 <= distance <= 3:
+        raise ValueError("Invalid similarity review bounds")
+    if cancelled():
+        return []
+    with library.connect() as db:
+        db.execute("BEGIN")
+        anchor = db.execute(
+            """
+            SELECT h.hash FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
+            WHERE p.id = ? AND h.version = ? AND h.mtime = p.mtime
+                AND h.size = p.size AND length(h.hash) = 8
+            """,
+            (photo_id, HASH_VERSION),
+        ).fetchone()
+        if anchor is None:
+            return None
+        value = int.from_bytes(anchor["hash"], "big")
+
+        def matches():
+            rows = db.execute(
+                """
+                SELECT p.id, p.path, p.thumbnail, h.hash
+                FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
+                WHERE p.id != ? AND h.version = ? AND h.mtime = p.mtime
+                    AND h.size = p.size AND length(h.hash) = 8
+                """,
+                (photo_id, HASH_VERSION),
+            )
+            for row in rows:
+                if cancelled():
+                    return
+                delta = (value ^ int.from_bytes(row["hash"], "big")).bit_count()
+                if delta <= distance:
+                    yield delta, row["id"], row["path"], row["thumbnail"]
+
+        result = heapq.nsmallest(limit, matches())
+    return [] if cancelled() else result

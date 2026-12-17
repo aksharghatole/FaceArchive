@@ -9,6 +9,7 @@ from threading import Event
 from PIL import Image
 from PySide6.QtCore import (
     QDate,
+    QEventLoop,
     QLocale,
     QLockFile,
     QRectF,
@@ -34,6 +35,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QPlainTextEdit,
+    QProgressDialog,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -42,6 +44,7 @@ from PySide6.QtWidgets import (
 from facearchive.duplicates import find_duplicates
 from facearchive.library import Library
 from facearchive.scanner import open_scaled, scan
+from facearchive.similarity import scan_similarity, similar_photos
 
 PAGE_SIZE = 160
 SCAN_ISSUE_LIMIT = 100
@@ -54,13 +57,15 @@ BUNDLED_MODELS = Path(__file__).resolve().parent / "models"
 class ScanThread(QThread):
     update = Signal(int, int, int)
     duplicate_update = Signal(int)
+    similarity_update = Signal(int)
     result = Signal(str, object, int)
 
-    def __init__(self, library, recognize, parent, *, duplicates=False):
+    def __init__(self, library, recognize, parent, *, duplicates=False, similarity=False):
         super().__init__(parent)
         self.library = library
         self.recognize = recognize
         self.duplicates = duplicates
+        self.similarity = similarity
         self.cancelled = Event()
 
     def run(self):
@@ -100,16 +105,42 @@ class ScanThread(QThread):
                     self.library, self.cancelled.is_set, self.duplicate_update.emit, report_issue
                 )
                 errors += issue_count - before
+            similar = None
+            if self.similarity and not self.cancelled.is_set():
+                before = issue_count
+                self.similarity_update.emit(0)
+                similar = scan_similarity(
+                    self.library, self.cancelled.is_set, self.similarity_update.emit, report_issue
+                )
+                errors += issue_count - before
             status = "Stopped" if self.cancelled.is_set() else "Scan finished"
             message = f"{status} · {visited} visited · {indexed} updated · {errors} file errors"
             if hashed is not None:
                 message += f" · {hashed} files hashed"
+            if similar is not None:
+                message += f" · {similar} visual hashes updated"
             if self.recognize and engine is None:
                 message += " · Face recognition unavailable"
         except Exception as error:
             message = "Scan failed"
             report_issue("Scan stopped unexpectedly", None, error)
         self.result.emit(message, issues, issue_count)
+
+
+class SimilarityThread(QThread):
+    def __init__(self, library, photo, parent):
+        super().__init__(parent)
+        self.library = library
+        self.photo = photo
+        self.cancelled = Event()
+        self.matches = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.matches = similar_photos(self.library, self.photo, self.cancelled.is_set)
+        except (sqlite3.Error, ValueError) as error:
+            self.error = str(error)
 
 
 class Window(QMainWindow):
@@ -140,6 +171,8 @@ class Window(QMainWindow):
         toolbar.addWidget(self.recognize)
         self.find_copies = QCheckBox("Find exact duplicates")
         toolbar.addWidget(self.find_copies)
+        self.find_similar = QCheckBox("Find similar photos")
+        toolbar.addWidget(self.find_similar)
         self.button(toolbar, "Model folder", self.show_models)
         filters = QHBoxLayout()
         layout.addLayout(filters)
@@ -315,9 +348,14 @@ class Window(QMainWindow):
         if self.worker is not None:
             return
         self.worker = ScanThread(
-            self.library, self.recognize.isChecked(), self, duplicates=self.find_copies.isChecked()
+            self.library,
+            self.recognize.isChecked(),
+            self,
+            duplicates=self.find_copies.isChecked(),
+            similarity=self.find_similar.isChecked(),
         )
         self.worker.duplicate_update.connect(self.show_hash_progress)
+        self.worker.similarity_update.connect(self.show_similarity_progress)
         self.worker.update.connect(self.show_progress)
         self.worker.result.connect(self.show_result)
         self.worker.finished.connect(self.scan_finished)
@@ -350,6 +388,9 @@ class Window(QMainWindow):
 
     def show_hash_progress(self, hashed):
         self.statusBar().showMessage(f"Finding exact duplicates · {hashed} files hashed")
+
+    def show_similarity_progress(self, hashed):
+        self.statusBar().showMessage(f"Finding visual similarities · {hashed} hashes updated")
 
     def show_progress(self, visited, indexed, errors):
         self.statusBar().showMessage(f"{visited} visited · {indexed} updated · {errors} errors")
@@ -415,6 +456,10 @@ class Window(QMainWindow):
         copies = self.library.exact_copies(photo, 51)
         if copies:
             self.button(layout, "Show exact copies", lambda: self.show_exact_copies(copies, dialog))
+        similar_button = self.button(
+            layout, "Review similar photos", lambda: self.show_similar_photos(photo, dialog)
+        )
+        similar_button.setEnabled(self.worker is None)
         faces = QComboBox()
         layout.addWidget(faces)
         actions = QHBoxLayout()
@@ -487,6 +532,57 @@ class Window(QMainWindow):
         ):
             button = self.button(actions, label, lambda checked=False, action=action: edit(action))
             button.setEnabled(self.worker is None and faces.count() > 0)
+        dialog.exec()
+
+    def show_similar_photos(self, photo, parent):
+        if self.worker is not None:
+            return
+        worker = SimilarityThread(self.library, photo, parent)
+        progress = QProgressDialog("Searching cached visual hashes…", "Cancel", 0, 0, parent)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.canceled.connect(worker.cancelled.set)
+        loop = QEventLoop()
+        worker.finished.connect(loop.quit)
+        progress.show()
+        worker.start()
+        loop.exec()
+        worker.wait()
+        was_cancelled = worker.cancelled.is_set()
+        progress.close()
+        if was_cancelled:
+            return
+        if worker.error:
+            QMessageBox.warning(parent, "Similarity search failed", worker.error)
+            return
+        if worker.matches is None:
+            QMessageBox.information(
+                parent, "Similar photos", "Enable Find similar photos and scan first."
+            )
+            return
+        dialog = QDialog(parent)
+        dialog.setWindowTitle("Review visually similar photos")
+        dialog.resize(690, 460)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(
+            QLabel("Candidates from the last scan. A similar hash does not prove duplication.")
+        )
+        if not worker.matches:
+            layout.addWidget(QLabel("No similar cached photos found."))
+        else:
+            results = QListWidget()
+            results.setIconSize(QSize(100, 80))
+            for delta, _, path, thumbnail in worker.matches[:50]:
+                item = QListWidgetItem(
+                    QIcon(str(self.library.thumbnails / thumbnail)),
+                    f"{Path(path).name} · {delta} differing bits",
+                )
+                item.setToolTip(path)
+                results.addItem(item)
+            layout.addWidget(results)
+            if len(worker.matches) > 50:
+                layout.addWidget(QLabel("Showing the closest 50 candidates."))
+        self.button(layout, "Close", dialog.accept)
         dialog.exec()
 
     def show_exact_copies(self, copies, parent):
