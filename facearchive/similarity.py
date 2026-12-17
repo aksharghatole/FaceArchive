@@ -215,7 +215,7 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
         def matches():
             rows = db.execute(
                 """
-                SELECT p.id, p.path, p.thumbnail, h.hash
+                SELECT p.id, h.hash
                 FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
                 WHERE p.id != ? AND h.version = ? AND h.mtime = p.mtime
                     AND h.size = p.size AND length(h.hash) = 8
@@ -227,7 +227,14 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
                     return
                 delta = (value ^ int.from_bytes(row["hash"], "big")).bit_count()
                 if delta <= distance:
-                    yield delta, row["id"], row["path"], row["thumbnail"]
+                    yield delta, row["id"]
 
-        result = heapq.nsmallest(limit, matches())
+        result = []
+        for delta, match_id in heapq.nsmallest(limit, matches()):
+            if cancelled():
+                return []
+            row = db.execute(
+                "SELECT path, thumbnail FROM photos WHERE id = ?", (match_id,)
+            ).fetchone()
+            result.append((delta, match_id, row["path"], row["thumbnail"]))
     return [] if cancelled() else result
