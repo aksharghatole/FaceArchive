@@ -2,6 +2,7 @@
 
 import heapq
 import os
+from bisect import bisect_right
 from collections import defaultdict
 from pathlib import Path
 
@@ -75,11 +76,11 @@ class SimilarityIndex:
                     return
                 if key not in ordered_bands:
                     ordered_bands[key] = sorted(self._bands.get(key, ()))
-                for other_id in ordered_bands[key]:
+                bucket = ordered_bands[key]
+                for offset in range(bisect_right(bucket, photo_id), len(bucket)):
                     if cancelled():
                         return
-                    if other_id <= photo_id:
-                        continue
+                    other_id = bucket[offset]
                     other = self._hashes[other_id]
                     if any(previous in self._keys(other) for previous in keys[:band]):
                         continue
