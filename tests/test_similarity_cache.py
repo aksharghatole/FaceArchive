@@ -1,7 +1,12 @@
 from PIL import Image
 
 from facearchive.library import Library
-from facearchive.similarity import load_similarity_index, scan_similarity
+from facearchive.similarity import (
+    HASH_VERSION,
+    load_similarity_index,
+    scan_similarity,
+    similar_photos,
+)
 
 
 def test_incremental_cache(tmp_path):
@@ -50,3 +55,27 @@ def test_index_excludes_stale_cache(tmp_path):
         db.execute("UPDATE photos SET size = size + 1")
     assert load_similarity_index(library, lambda: False).candidates(0) == {}
     assert load_similarity_index(library, lambda: True) is None
+
+
+def test_bounded_review_uses_current_hashes(tmp_path):
+    library = Library(tmp_path / "library")
+    with library.connect() as db:
+        folder = db.execute("INSERT INTO folders(path) VALUES (?)", (str(tmp_path),)).lastrowid
+        for i, value in enumerate((0, 1, 0, 7, 15, 0, 0), 1):
+            db.execute(
+                "INSERT INTO photos(id,folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?,?)",
+                (i, folder, str(tmp_path / f"{i}.png"), 100, 200, "unused"),
+            )
+            db.execute(
+                "INSERT INTO photo_similarity VALUES (?,?,?,?,?)",
+                (i, 100, 200, HASH_VERSION, value.to_bytes(8, "big")),
+            )
+        db.execute("UPDATE photo_similarity SET version = 'old' WHERE photo_id = 6")
+        db.execute("UPDATE photos SET mtime = 101 WHERE id = 7")
+
+    closest = similar_photos(library, 1, lambda: False, limit=2)
+    assert [(row[0], row[1]) for row in closest] == [(0, 3), (1, 2)]
+    assert [row[1] for row in similar_photos(library, 1, lambda: False)] == [3, 2, 4]
+    assert similar_photos(library, 6, lambda: False) is None
+    assert similar_photos(library, 7, lambda: False) is None
+    assert similar_photos(library, 1, lambda: True) == []
