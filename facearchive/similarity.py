@@ -124,7 +124,7 @@ def scan_similarity(library, cancelled, progress, report_issue):
                 SELECT p.id, p.path, p.mtime, p.size FROM photos p
                 LEFT JOIN photo_similarity h ON h.photo_id = p.id
                 WHERE p.id > ? AND (h.photo_id IS NULL OR h.mtime != p.mtime
-                    OR h.size != p.size OR h.version != ?)
+                    OR h.size != p.size OR h.version != ? OR length(h.hash) != 8)
                 ORDER BY p.id LIMIT 32
                 """,
                 (after, HASH_VERSION),
