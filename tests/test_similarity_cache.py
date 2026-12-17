@@ -36,6 +36,11 @@ def test_incremental_cache(tmp_path):
         db.execute("UPDATE photo_similarity SET hash = ?", (b"bad",))
     assert run() == 1
     assert run() == 0
+    with library.connect() as db:
+        db.execute("UPDATE photo_similarity SET hash = '12345678'")
+    assert load_similarity_index(library, lambda: False).candidates(0) == {}
+    assert run() == 1
+    assert run() == 0
     library.remove_folder(folder)
     with library.connect() as db:
         assert db.execute("SELECT count(*) FROM photo_similarity").fetchone()[0] == 0
@@ -86,3 +91,7 @@ def test_bounded_review_uses_current_hashes(tmp_path):
     assert similar_photos(library, 6, lambda: False) is None
     assert similar_photos(library, 7, lambda: False) is None
     assert similar_photos(library, 1, lambda: True) == []
+    with library.connect() as db:
+        db.execute("UPDATE photo_similarity SET hash = '12345678' WHERE photo_id = 3")
+    assert similar_photos(library, 3, lambda: False) is None
+    assert [row[1] for row in similar_photos(library, 1, lambda: False)] == [2, 4]
