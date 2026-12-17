@@ -78,7 +78,10 @@ def test_bounded_review_uses_current_hashes(tmp_path):
         db.execute("UPDATE photos SET mtime = 101 WHERE id = 7")
 
     closest = similar_photos(library, 1, lambda: False, limit=2)
-    assert [(row[0], row[1]) for row in closest] == [(0, 3), (1, 2)]
+    assert closest == [
+        (0, 3, str(tmp_path / "3.png"), "unused"),
+        (1, 2, str(tmp_path / "2.png"), "unused"),
+    ]
     assert [row[1] for row in similar_photos(library, 1, lambda: False)] == [3, 2, 4]
     assert similar_photos(library, 6, lambda: False) is None
     assert similar_photos(library, 7, lambda: False) is None
