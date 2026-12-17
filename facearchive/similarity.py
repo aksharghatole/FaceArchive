@@ -125,7 +125,8 @@ def scan_similarity(library, cancelled, progress, report_issue):
                 SELECT p.id, p.path, p.mtime, p.size FROM photos p
                 LEFT JOIN photo_similarity h ON h.photo_id = p.id
                 WHERE p.id > ? AND (h.photo_id IS NULL OR h.mtime != p.mtime
-                    OR h.size != p.size OR h.version != ? OR length(h.hash) != 8)
+                    OR h.size != p.size OR h.version != ?
+                    OR typeof(h.hash) != 'blob' OR length(h.hash) != 8)
                 ORDER BY p.id LIMIT 32
                 """,
                 (after, HASH_VERSION),
@@ -183,7 +184,7 @@ def load_similarity_index(library, cancelled):
         for row in rows:
             if cancelled():
                 return None
-            if len(row["hash"]) == 8:
+            if isinstance(row["hash"], bytes) and len(row["hash"]) == 8:
                 index.add(row["photo_id"], int.from_bytes(row["hash"], "big"))
     return None if cancelled() else index
 
@@ -204,7 +205,7 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
             """
             SELECT h.hash FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
             WHERE p.id = ? AND h.version = ? AND h.mtime = p.mtime
-                AND h.size = p.size AND length(h.hash) = 8
+                AND h.size = p.size AND typeof(h.hash) = 'blob' AND length(h.hash) = 8
             """,
             (photo_id, HASH_VERSION),
         ).fetchone()
@@ -218,7 +219,7 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
                 SELECT p.id, h.hash
                 FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
                 WHERE p.id != ? AND h.version = ? AND h.mtime = p.mtime
-                    AND h.size = p.size AND length(h.hash) = 8
+                    AND h.size = p.size AND typeof(h.hash) = 'blob' AND length(h.hash) = 8
                 """,
                 (photo_id, HASH_VERSION),
             )
