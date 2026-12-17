@@ -1,3 +1,5 @@
+import random
+
 from PIL import Image
 
 from facearchive.similarity import SimilarityIndex, visual_hash
@@ -44,3 +46,26 @@ def test_dense_bands_emit_each_pair_once():
     pairs = index.review_pairs(lambda: False)
     assert next(pairs) == (0, 1, 0)
     pairs.close()
+
+
+def test_review_pairs_match_brute_force():
+    rng = random.Random(42)
+    values = {}
+    for group in range(20):
+        base = rng.getrandbits(64)
+        for variant in range(5):
+            mask = sum(1 << bit for bit in rng.sample(range(64), variant))
+            values[group * 5 + variant] = base ^ mask
+    index = SimilarityIndex()
+    for photo_id, value in values.items():
+        index.add(photo_id, value)
+    for distance in range(4):
+        expected = {
+            (left, right, delta)
+            for left, a in values.items()
+            for right, b in values.items()
+            if left < right and (delta := (a ^ b).bit_count()) <= distance
+        }
+        actual = list(index.review_pairs(lambda: False, distance))
+        assert set(actual) == expected
+        assert len(actual) == len(expected)
