@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Added cancellable local person album exports that copy indexed originals into a new folder.
+
 - Added month-based timeline browsing with local EXIF dates.
 
 - Added opt-in exact-duplicate scanning and gallery review.
