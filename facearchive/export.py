@@ -26,7 +26,7 @@ def copy_photo(photo, destination, cancelled):
         raise OSError("Photo path changed since indexing")
     expected = (photo["mtime"], photo["size"])
     # Use a short, unique filename even if the original filename is very long.
-    target = destination / f'{photo["id"]}{source.suffix.lower()}'
+    target = destination / f"{photo['id']}{source.suffix.lower()}"
     created = False
     try:
         with open_original(source) as original:

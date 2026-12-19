@@ -159,8 +159,11 @@ class ExportThread(QThread):
     def run(self):
         try:
             self.result = export_person(
-                self.library, self.person, self.destination,
-                self.cancelled.is_set, self.update.emit,
+                self.library,
+                self.person,
+                self.destination,
+                self.cancelled.is_set,
+                self.update.emit,
             )
         except (OSError, ValueError, sqlite3.Error) as error:
             self.error = str(error)
@@ -462,7 +465,8 @@ class Window(QMainWindow):
             result = worker.result
             status = "Export stopped" if result.cancelled else "Export finished"
             QMessageBox.information(
-                self, status,
+                self,
+                status,
                 f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
                 "Originals are unchanged. Skipped photos may need a new scan.",
             )
