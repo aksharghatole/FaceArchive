@@ -69,3 +69,18 @@ def test_review_pairs_match_brute_force():
         actual = list(index.review_pairs(lambda: False, distance))
         assert set(actual) == expected
         assert len(actual) == len(expected)
+
+
+def test_cancelled_review_skips_candidate_sorting():
+    index = SimilarityIndex()
+    for photo_id in range(100):
+        index.add(photo_id, 0)
+    calls = 0
+
+    def cancelled():
+        nonlocal calls
+        calls += 1
+        return calls >= 2
+
+    assert list(index.review_pairs(cancelled)) == []
+    assert calls == 2

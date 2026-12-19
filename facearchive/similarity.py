@@ -75,6 +75,8 @@ class SimilarityIndex:
                 if cancelled():
                     return
                 if key not in ordered_bands:
+                    if cancelled():
+                        return
                     ordered_bands[key] = sorted(self._bands.get(key, ()))
                 bucket = ordered_bands[key]
                 for offset in range(bisect_right(bucket, photo_id), len(bucket)):
