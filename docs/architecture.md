@@ -22,6 +22,28 @@ in cancellable chunks. Unchanged paths reuse stored SHA-256 values. The scanner
 clears a stored hash when the indexed file's timestamp or size changes. Duplicate
 queries use a partial index over known hashes and file sizes.
 
+Visual similarity is opt-in and separate from exact-duplicate matching. The scanner
+stores versioned 64-bit difference hashes locally, keyed by photo identity
+(modification time and size), and refreshes stale or malformed cache entries in
+batches. The review index splits each hash into four 16-bit bands: any pair within
+the supported three-bit Hamming threshold must share at least one band. Candidate
+pairs are deduplicated and then checked with exact Hamming distance. This avoids
+an all-pairs scan for sparse, well-distributed hashes; dense buckets can still
+produce many candidates, so review remains cancellable and the benchmark measures
+that worst-case-sensitive cost rather than promising a fixed runtime.
+
+Run the synthetic, photo-free scalability benchmark from the repository root:
+
+```powershell
+.venv\\Scripts\\python scripts/benchmark_similarity.py
+```
+
+It reports index-build time, 100 candidate-query timings, review-pair scan time
+and traced peak memory at 1k, 10k and 100k synthetic hashes. Results are machine-
+dependent and are not a Windows performance guarantee. The benchmark uses seeded
+random hashes with sparse near-match probes; it contains no personal images or
+paths. Adjust `--sizes` and `--seed` to reproduce other workloads.
+
 The timeline stores a calendar date and indexes it with the photo ID for stable
 keyset pagination. Capture dates are extracted during indexing and backfilled
 from image headers for older records. Other EXIF fields stay in the originals.
