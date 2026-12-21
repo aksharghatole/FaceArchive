@@ -459,7 +459,9 @@ class Window(QMainWindow):
         except OSError:
             initial = downloads
         chosen = QFileDialog.getExistingDirectory(
-            self, "Copy entire person album to…", str(initial),
+            self,
+            "Copy entire person album to…",
+            str(initial),
             QFileDialog.Option.ShowDirsOnly,
         )
         if not chosen:
@@ -475,7 +477,7 @@ class Window(QMainWindow):
             amount /= 1024
         try:
             free = shutil.disk_usage(chosen).free
-            space_note = f"\nAvailable space: {free / (1024 ** 3):.2f} GB"
+            space_note = f"\nAvailable space: {free / (1024**3):.2f} GB"
             if free < required:
                 space_note += "\nWarning: available space is below the estimate."
         except OSError:
