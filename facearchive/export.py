@@ -9,11 +9,34 @@ from facearchive.scanner import open_original
 
 
 @dataclass(frozen=True)
+class ExportPreview:
+    photos: int
+    bytes_required: int
+
+
+@dataclass(frozen=True)
 class ExportResult:
     directory: Path
     copied: int
     skipped: int
     cancelled: bool
+
+
+def preview_person(library, person):
+    """Return distinct-photo count and original bytes for a person's full album."""
+    with library.connect() as db:
+        exists = db.execute("SELECT 1 FROM people WHERE id = ?", (person,)).fetchone()
+        if not exists:
+            raise ValueError("Choose a person in the library")
+        row = db.execute(
+            """
+            SELECT count(*) AS photos, coalesce(sum(size), 0) AS bytes_required
+            FROM photos
+            WHERE id IN (SELECT DISTINCT photo_id FROM faces WHERE person_id = ?)
+            """,
+            (person,),
+        ).fetchone()
+    return ExportPreview(row["photos"], row["bytes_required"])
 
 
 class ExportCancelled(Exception):
