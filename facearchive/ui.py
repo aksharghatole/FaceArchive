@@ -526,9 +526,7 @@ class Window(QMainWindow):
                 f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
                 "Originals are unchanged. Skipped photos may need a new scan."
             )
-            open_button = message.addButton(
-                "Open folder", QMessageBox.ButtonRole.ActionRole
-            )
+            open_button = message.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
             message.addButton(QMessageBox.StandardButton.Close)
             message.exec()
             if message.clickedButton() is open_button:
