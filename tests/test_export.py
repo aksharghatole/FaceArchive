@@ -154,9 +154,7 @@ def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(t
         if copied == 1:
             cancelled = True
 
-    result = export_person(
-        library, person, tmp_path, lambda: cancelled, stop_after_first
-    )
+    result = export_person(library, person, tmp_path, lambda: cancelled, stop_after_first)
 
     assert result.cancelled
     assert result.copied == 1
