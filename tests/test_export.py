@@ -70,3 +70,59 @@ def test_preview_rejects_unknown_person(tmp_path):
     library = Library(tmp_path / "data")
     with pytest.raises(ValueError, match="Choose a person"):
         preview_person(library, 999)
+
+def test_export_handles_duplicate_basenames_and_unicode_paths(tmp_path):
+    library, root, first, person = album(tmp_path)
+    second_root = tmp_path / "旅行写真"
+    second_root.mkdir()
+    second = second_root / first.name
+    second.write_bytes(b"second synthetic photo")
+    library.add_folder(second_root)
+    info = second.stat()
+    with library.connect() as db:
+        folder = db.execute("SELECT id FROM folders WHERE path = ?", (str(second_root.resolve()),)).fetchone()[0]
+        identity = db.execute(
+            "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
+            (folder, str(second.resolve()), info.st_mtime_ns, info.st_size, "fake-second"),
+        ).lastrowid
+        db.execute(
+            "INSERT INTO faces(photo_id,person_id,x,y,w,h,embedding) VALUES (?,?,?,?,?,?,?)",
+            (identity, person, 0, 0, 1, 1, b"synthetic"),
+        )
+
+    result = export_person(library, person, tmp_path)
+    exported = list(result.directory.iterdir())
+    assert result.copied == 2
+    assert len(exported) == 2
+    assert {path.read_bytes() for path in exported} == {
+        b"synthetic bytes",
+        b"second synthetic photo",
+    }
+    assert first.read_bytes() == b"synthetic bytes"
+    assert second.read_bytes() == b"second synthetic photo"
+
+
+def test_export_skips_missing_photo_and_continues(tmp_path):
+    library, root, missing, person = album(tmp_path)
+    available = root / "available.jpg"
+    available.write_bytes(b"available synthetic photo")
+    info = available.stat()
+    with library.connect() as db:
+        folder = db.execute("SELECT id FROM folders").fetchone()[0]
+        identity = db.execute(
+            "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
+            (folder, str(available.resolve()), info.st_mtime_ns, info.st_size, "available"),
+        ).lastrowid
+        db.execute(
+            "INSERT INTO faces(photo_id,person_id,x,y,w,h,embedding) VALUES (?,?,?,?,?,?,?)",
+            (identity, person, 0, 0, 1, 1, b"synthetic"),
+        )
+    missing.unlink()
+
+    result = export_person(library, person, tmp_path)
+    assert result.copied == 1
+    assert result.skipped == 1
+    assert [path.read_bytes() for path in result.directory.iterdir()] == [
+        b"available synthetic photo"
+    ]
+    assert available.read_bytes() == b"available synthetic photo"
