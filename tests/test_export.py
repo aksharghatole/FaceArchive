@@ -71,6 +71,7 @@ def test_preview_rejects_unknown_person(tmp_path):
     with pytest.raises(ValueError, match="Choose a person"):
         preview_person(library, 999)
 
+
 def test_export_handles_duplicate_basenames_and_unicode_paths(tmp_path):
     library, root, first, person = album(tmp_path)
     second_root = tmp_path / "旅行写真"
@@ -80,7 +81,9 @@ def test_export_handles_duplicate_basenames_and_unicode_paths(tmp_path):
     library.add_folder(second_root)
     info = second.stat()
     with library.connect() as db:
-        folder = db.execute("SELECT id FROM folders WHERE path = ?", (str(second_root.resolve()),)).fetchone()[0]
+        folder = db.execute(
+            "SELECT id FROM folders WHERE path = ?", (str(second_root.resolve()),)
+        ).fetchone()[0]
         identity = db.execute(
             "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
             (folder, str(second.resolve()), info.st_mtime_ns, info.st_size, "fake-second"),
