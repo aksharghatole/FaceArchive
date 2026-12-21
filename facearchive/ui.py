@@ -497,6 +497,34 @@ class Window(QMainWindow):
             return
         settings.setValue("export/destination", chosen)
         worker = ExportThread(self.library, person, chosen, self)
+        progress = QProgressDialog("Copying the entire person album…", "Cancel", 0, 0, self)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.canceled.connect(worker.cancelled.set)
+        worker.update.connect(
+            lambda copied, skipped: progress.setLabelText(
+                f"Copied {copied} photos · {skipped} skipped"
+            )
+        )
+        loop = QEventLoop()
+        worker.finished.connect(loop.quit)
+        progress.show()
+        worker.start()
+        loop.exec()
+        worker.wait()
+        progress.close()
+        if worker.error:
+            QMessageBox.warning(self, "Export failed", worker.error)
+        elif worker.result:
+            result = worker.result
+            status = "Export stopped" if result.cancelled else "Export finished"
+            QMessageBox.information(
+                self,
+                status,
+                f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
+                "Originals are unchanged. Skipped photos may need a new scan.",
+            )
+        worker.deleteLater()
 
     def rename_person(self):
         name, accepted = QInputDialog.getText(self, "Name person", "Name")
