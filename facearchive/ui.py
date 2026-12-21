@@ -14,8 +14,8 @@ from PySide6.QtCore import (
     QLocale,
     QLockFile,
     QRectF,
-    QSize,
     QSettings,
+    QSize,
     QStandardPaths,
     Qt,
     QThread,
@@ -447,11 +447,10 @@ class Window(QMainWindow):
             QMessageBox.warning(self, "Cannot preview export", str(error))
             return
         settings = QSettings("FaceArchive", "FaceArchive")
-        downloads = Path(
-            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        downloads_path = QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DownloadLocation
         )
-        if not str(downloads):
-            downloads = Path.home() / "Downloads"
+        downloads = Path(downloads_path) if downloads_path else Path.home() / "Downloads"
         default_parent = downloads / "FaceArchive"
         remembered = Path(settings.value("export/destination", str(default_parent)))
         initial = remembered if remembered.is_dir() else default_parent
