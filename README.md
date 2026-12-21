@@ -4,6 +4,10 @@
 
 FaceArchive is an offline Windows desktop photo organizer. It indexes existing folders, caches thumbnails, and can group detected faces into people albums using local OpenCV models. Face recognition is opt-in. The desktop app makes no network requests.
 
+## Export a person album
+
+Select a person and choose **Export person**. Choose a local destination outside indexed folders. The app copies the entire album (not just the current filtered page) into a new folder, with unique photo ID filenames. Cancel at any time; completed copies remain. Changed or missing originals are skipped; run Scan to refresh. Originals are never moved or deleted.
+
 ## Run from source
 
 Use Python 3.12 on Windows. From PowerShell in the repository root:

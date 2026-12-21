@@ -42,6 +42,7 @@ from PySide6.QtWidgets import (
 )
 
 from facearchive.duplicates import find_duplicates
+from facearchive.export import export_person
 from facearchive.library import Library
 from facearchive.scanner import open_scaled, scan
 from facearchive.similarity import scan_similarity, similar_photos
@@ -143,6 +144,31 @@ class SimilarityThread(QThread):
             self.error = str(error)
 
 
+class ExportThread(QThread):
+    update = Signal(int, int)
+
+    def __init__(self, library, person, destination, parent):
+        super().__init__(parent)
+        self.library = library
+        self.person = person
+        self.destination = destination
+        self.cancelled = Event()
+        self.result = None
+        self.error = None
+
+    def run(self):
+        try:
+            self.result = export_person(
+                self.library,
+                self.person,
+                self.destination,
+                self.cancelled.is_set,
+                self.update.emit,
+            )
+        except (OSError, ValueError, sqlite3.Error) as error:
+            self.error = str(error)
+
+
 class Window(QMainWindow):
     def __init__(self, library):
         super().__init__()
@@ -185,6 +211,7 @@ class Window(QMainWindow):
         filters.addWidget(self.also_people, 1)
         self.rename_button = self.button(filters, "Name person", self.rename_person)
         self.merge_button = self.button(filters, "Merge person", self.merge_person)
+        self.export_button = self.button(filters, "Export person", self.export_selected_person)
         self.grid = QListWidget()
         self.grid.setViewMode(QListView.ViewMode.IconMode)
         self.grid.setResizeMode(QListView.ResizeMode.Adjust)
@@ -271,6 +298,7 @@ class Window(QMainWindow):
         self.remove.setEnabled(folder is not None and self.worker is None)
         self.rename_button.setEnabled(person is not None and self.worker is None)
         self.merge_button.setEnabled(person is not None and self.worker is None)
+        self.export_button.setEnabled(person is not None and self.worker is None)
         if person is None or person == self.also_people.currentData():
             self.also_people.blockSignals(True)
             self.also_people.setCurrentIndex(0)
@@ -406,6 +434,43 @@ class Window(QMainWindow):
         self.add.setEnabled(True)
         self.scan_button.setEnabled(True)
         self.refresh_filters()
+
+    def export_selected_person(self):
+        person = self.people.currentData()
+        if person is None or self.worker is not None:
+            return
+        chosen = QFileDialog.getExistingDirectory(self, "Copy entire person album to…")
+        if not chosen:
+            return
+        worker = ExportThread(self.library, person, chosen, self)
+        progress = QProgressDialog("Copying the entire person album…", "Cancel", 0, 0, self)
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.canceled.connect(worker.cancelled.set)
+        worker.update.connect(
+            lambda copied, skipped: progress.setLabelText(
+                f"Copied {copied} photos · {skipped} skipped"
+            )
+        )
+        loop = QEventLoop()
+        worker.finished.connect(loop.quit)
+        progress.show()
+        worker.start()
+        loop.exec()
+        worker.wait()
+        progress.close()
+        if worker.error:
+            QMessageBox.warning(self, "Export failed", worker.error)
+        elif worker.result:
+            result = worker.result
+            status = "Export stopped" if result.cancelled else "Export finished"
+            QMessageBox.information(
+                self,
+                status,
+                f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
+                "Originals are unchanged. Skipped photos may need a new scan.",
+            )
+        worker.deleteLater()
 
     def rename_person(self):
         name, accepted = QInputDialog.getText(self, "Name person", "Name")
