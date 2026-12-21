@@ -3,6 +3,7 @@
 Run with: python scripts/benchmark_similarity.py
 The benchmark measures synthetic 64-bit hashes only; it never reads a photo library.
 """
+
 import argparse
 import json
 import random
