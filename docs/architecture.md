@@ -35,7 +35,7 @@ that worst-case-sensitive cost rather than promising a fixed runtime.
 Run the synthetic, photo-free scalability benchmark from the repository root:
 
 ```powershell
-.venv\\Scripts\\python scripts/benchmark_similarity.py
+.venv\Scripts\python scripts/benchmark_similarity.py
 ```
 
 It reports index-build time, 100 candidate-query timings, review-pair scan time
