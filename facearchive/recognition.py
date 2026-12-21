@@ -76,7 +76,9 @@ class Recognition:
                 """
                 SELECT p.id, (
                     SELECT f.embedding FROM faces f JOIN photos ph ON ph.id = f.photo_id
-                    WHERE f.person_id = p.id AND ph.face_version =
+                    WHERE f.person_id = p.id AND f.rejected = 0
+                    AND typeof(f.embedding) = 'blob' AND length(f.embedding) = 512
+                    AND ph.face_version =
                         (SELECT face_version FROM photos WHERE id = ?)
                     ORDER BY f.id LIMIT 1
                 ) AS prototype FROM people p ORDER BY p.id
@@ -90,7 +92,11 @@ class Recognition:
                 if not rows:
                     continue
                 vectors = np.frombuffer(b"".join(row["prototype"] for row in rows), dtype="<f4")
-                scores = np.einsum("ij,j->i", vectors.reshape(-1, 128), feature)
+                vectors = vectors.reshape(-1, 128)
+                norms = np.linalg.norm(vectors, axis=1)
+                valid = np.isfinite(norms) & (norms > 0)
+                scores = np.full(len(rows), -np.inf, dtype=np.float32)
+                scores[valid] = np.einsum("ij,j->i", vectors[valid], feature) / norms[valid]
                 index = int(scores.argmax())
                 if scores[index] >= best:
                     best, person = float(scores[index]), rows[index]["id"]
