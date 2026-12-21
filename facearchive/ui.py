@@ -19,9 +19,10 @@ from PySide6.QtCore import (
     QStandardPaths,
     Qt,
     QThread,
+    QUrl,
     Signal,
 )
-from PySide6.QtGui import QColor, QIcon, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -519,12 +520,22 @@ class Window(QMainWindow):
         elif worker.result:
             result = worker.result
             status = "Export stopped" if result.cancelled else "Export finished"
-            QMessageBox.information(
-                self,
-                status,
+            message = QMessageBox(self)
+            message.setWindowTitle(status)
+            message.setText(
                 f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
-                "Originals are unchanged. Skipped photos may need a new scan.",
+                "Originals are unchanged. Skipped photos may need a new scan."
             )
+            open_button = message.addButton("Open folder", QMessageBox.ButtonRole.ActionRole)
+            message.addButton(QMessageBox.StandardButton.Close)
+            message.exec()
+            if message.clickedButton() is open_button:
+                if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(result.directory))):
+                    QMessageBox.warning(
+                        self,
+                        "Cannot open export folder",
+                        f"Open this folder manually:\n{result.directory}",
+                    )
         worker.deleteLater()
 
     def rename_person(self):
