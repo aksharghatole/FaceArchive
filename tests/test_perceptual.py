@@ -81,3 +81,28 @@ def test_candidate_pairs_keeps_seven_bit_boundary_and_excludes_eight_bits():
     # At distance seven the hashes still share one exact 8-bit band.
     assert (1, 2) in candidates
     assert (1, 3) not in candidates
+
+
+def test_candidate_pairs_preserves_all_qualifying_pairs_for_each_supported_threshold():
+    import random
+    from itertools import combinations
+
+    randomizer = random.Random(20261221)
+    hashes = {
+        image_id: randomizer.getrandbits(64)
+        for image_id in range(1, 121)
+    }
+    # Include deliberately close pairs across multiple 8-bit bands.
+    for image_id in range(1, 16):
+        hashes[image_id + 120] = hashes[image_id] ^ (1 << (image_id % 64))
+
+    for threshold in range(8):
+        expected = {
+            (left, right)
+            for left, right in combinations(sorted(hashes), 2)
+            if hamming_distance(hashes[left], hashes[right]) <= threshold
+        }
+        actual = set(
+            candidate_pairs(hashes, max_distance=threshold, max_candidates=500_000)
+        )
+        assert expected <= actual
