@@ -1,5 +1,6 @@
 """Native library browser. Scanning and inference run off the GUI thread."""
 
+import shutil
 import sqlite3
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from PySide6.QtCore import (
     QLockFile,
     QRectF,
     QSize,
+    QSettings,
     QStandardPaths,
     Qt,
     QThread,
@@ -42,7 +44,7 @@ from PySide6.QtWidgets import (
 )
 
 from facearchive.duplicates import find_duplicates
-from facearchive.export import export_person
+from facearchive.export import export_person, preview_person
 from facearchive.library import Library
 from facearchive.scanner import open_scaled, scan
 from facearchive.similarity import scan_similarity, similar_photos
@@ -439,38 +441,62 @@ class Window(QMainWindow):
         person = self.people.currentData()
         if person is None or self.worker is not None:
             return
-        chosen = QFileDialog.getExistingDirectory(self, "Copy entire person album to…")
+        try:
+            preview = preview_person(self.library, person)
+        except (OSError, sqlite3.Error, ValueError) as error:
+            QMessageBox.warning(self, "Cannot preview export", str(error))
+            return
+        settings = QSettings("FaceArchive", "FaceArchive")
+        downloads = Path(
+            QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+        )
+        if not str(downloads):
+            downloads = Path.home() / "Downloads"
+        default_parent = downloads / "FaceArchive"
+        remembered = Path(settings.value("export/destination", str(default_parent)))
+        initial = remembered if remembered.is_dir() else default_parent
+        try:
+            initial.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            initial = downloads
+        chosen = QFileDialog.getExistingDirectory(
+            self, "Copy entire person album to…", str(initial),
+            QFileDialog.Option.ShowDirsOnly,
+        )
         if not chosen:
             return
-        worker = ExportThread(self.library, person, chosen, self)
-        progress = QProgressDialog("Copying the entire person album…", "Cancel", 0, 0, self)
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.canceled.connect(worker.cancelled.set)
-        worker.update.connect(
-            lambda copied, skipped: progress.setLabelText(
-                f"Copied {copied} photos · {skipped} skipped"
-            )
+        required = preview.bytes_required
+        units = ("B", "KB", "MB", "GB", "TB")
+        amount = float(required)
+        unit = units[0]
+        for candidate in units:
+            unit = candidate
+            if amount < 1024 or candidate == units[-1]:
+                break
+            amount /= 1024
+        try:
+            free = shutil.disk_usage(chosen).free
+            space_note = f"\nAvailable space: {free / (1024 ** 3):.2f} GB"
+            if free < required:
+                space_note += "\nWarning: available space is below the estimate."
+        except OSError:
+            space_note = "\nAvailable space could not be checked."
+        answer = QMessageBox.question(
+            self,
+            "Review album export",
+            f"Export the complete person album?\n\n"
+            f"Photos: {preview.photos:,}\n"
+            f"Estimated original size: {amount:.2f} {unit}"
+            f"{space_note}\n\n"
+            f"Destination: {chosen}\n\n"
+            "Originals will be copied into a new subfolder; source photos will not be changed.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
         )
-        loop = QEventLoop()
-        worker.finished.connect(loop.quit)
-        progress.show()
-        worker.start()
-        loop.exec()
-        worker.wait()
-        progress.close()
-        if worker.error:
-            QMessageBox.warning(self, "Export failed", worker.error)
-        elif worker.result:
-            result = worker.result
-            status = "Export stopped" if result.cancelled else "Export finished"
-            QMessageBox.information(
-                self,
-                status,
-                f"{result.copied} copied · {result.skipped} skipped\n{result.directory}\n"
-                "Originals are unchanged. Skipped photos may need a new scan.",
-            )
-        worker.deleteLater()
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        settings.setValue("export/destination", chosen)
+        worker = ExportThread(self.library, person, chosen, self)
 
     def rename_person(self):
         name, accepted = QInputDialog.getText(self, "Name person", "Name")

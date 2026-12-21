@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from facearchive.export import export_person
+from facearchive.export import export_person, preview_person
 from facearchive.library import Library
 
 
@@ -57,3 +57,16 @@ def test_cancel_during_copy_removes_partial_output(tmp_path):
     assert result.copied == 0
     assert not list(result.directory.iterdir())
     assert Path(photo).read_bytes() == b"synthetic bytes"
+
+
+def test_preview_counts_distinct_album_photos_and_original_bytes(tmp_path):
+    library, _, photo, person = album(tmp_path)
+    preview = preview_person(library, person)
+    assert preview.photos == 1
+    assert preview.bytes_required == photo.stat().st_size
+
+
+def test_preview_rejects_unknown_person(tmp_path):
+    library = Library(tmp_path / "data")
+    with pytest.raises(ValueError, match="Choose a person"):
+        preview_person(library, 999)
