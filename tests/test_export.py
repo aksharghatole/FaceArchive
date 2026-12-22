@@ -167,3 +167,33 @@ def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(t
     }
     assert first.read_bytes() == b"synthetic bytes"
     assert second.read_bytes() == b"second synthetic photo"
+
+
+def test_export_includes_photos_beyond_first_album_page(tmp_path):
+    library, root, first, person = album(tmp_path)
+    expected = {b"synthetic bytes"}
+    with library.connect() as db:
+        folder = db.execute("SELECT id FROM folders").fetchone()[0]
+        for index in range(130):
+            content = f"synthetic photo {index}".encode()
+            photo = root / f"page-{index}.jpg"
+            photo.write_bytes(content)
+            info = photo.stat()
+            identity = db.execute(
+                "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
+                (folder, str(photo.resolve()), info.st_mtime_ns, info.st_size, "synthetic"),
+            ).lastrowid
+            db.execute(
+                "INSERT INTO faces(photo_id,person_id,x,y,w,h,embedding) VALUES (?,?,?,?,?,?,?)",
+                (identity, person, 0, 0, 1, 1, b"synthetic"),
+            )
+            expected.add(content)
+
+    result = export_person(library, person, tmp_path)
+
+    exported = list(result.directory.iterdir())
+    assert result.copied == 131
+    assert result.skipped == 0
+    assert len(exported) == 131
+    assert {path.read_bytes() for path in exported} == expected
+    assert first.read_bytes() == b"synthetic bytes"
