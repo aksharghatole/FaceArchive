@@ -129,3 +129,41 @@ def test_export_skips_missing_photo_and_continues(tmp_path):
         b"available synthetic photo"
     ]
     assert available.read_bytes() == b"available synthetic photo"
+
+
+def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(tmp_path):
+    library, root, first, person = album(tmp_path)
+    second = root / "second.jpg"
+    second.write_bytes(b"second synthetic photo")
+    info = second.stat()
+    with library.connect() as db:
+        folder = db.execute("SELECT id FROM folders").fetchone()[0]
+        identity = db.execute(
+            "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
+            (folder, str(second.resolve()), info.st_mtime_ns, info.st_size, "second"),
+        ).lastrowid
+        db.execute(
+            "INSERT INTO faces(photo_id,person_id,x,y,w,h,embedding) VALUES (?,?,?,?,?,?,?)",
+            (identity, person, 0, 0, 1, 1, b"synthetic"),
+        )
+
+    cancelled = False
+
+    def stop_after_first(copied, skipped):
+        nonlocal cancelled
+        if copied == 1:
+            cancelled = True
+
+    result = export_person(library, person, tmp_path, lambda: cancelled, stop_after_first)
+
+    assert result.cancelled
+    assert result.copied == 1
+    assert result.skipped == 0
+    exported = list(result.directory.iterdir())
+    assert len(exported) == 1
+    assert exported[0].read_bytes() in {
+        b"synthetic bytes",
+        b"second synthetic photo",
+    }
+    assert first.read_bytes() == b"synthetic bytes"
+    assert second.read_bytes() == b"second synthetic photo"
