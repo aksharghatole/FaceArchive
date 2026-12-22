@@ -168,6 +168,7 @@ def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(t
     assert first.read_bytes() == b"synthetic bytes"
     assert second.read_bytes() == b"second synthetic photo"
 
+
 def test_source_modified_during_copy_is_skipped_and_partial_output_removed(tmp_path, monkeypatch):
     from contextlib import contextmanager
 
