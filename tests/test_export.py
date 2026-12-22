@@ -167,3 +167,30 @@ def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(t
     }
     assert first.read_bytes() == b"synthetic bytes"
     assert second.read_bytes() == b"second synthetic photo"
+
+def test_replaced_source_during_copy_is_skipped_and_partial_output_removed(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+
+    import facearchive.export as export_module
+
+    library, _, photo, person = album(tmp_path)
+    replacement_bytes = b"replacement photo bytes"
+    open_original = export_module.open_original
+
+    @contextmanager
+    def replace_after_open(path):
+        with open_original(path) as original:
+            replacement = path.with_name("replacement.jpg")
+            replacement.write_bytes(replacement_bytes)
+            replacement.replace(path)
+            yield original
+
+    monkeypatch.setattr(export_module, "open_original", replace_after_open)
+
+    result = export_person(library, person, tmp_path)
+
+    assert result.copied == 0
+    assert result.skipped == 1
+    assert list(result.directory.iterdir()) == []
+    assert photo.read_bytes() == replacement_bytes
+
