@@ -168,8 +168,6 @@ def test_cancel_between_photos_keeps_completed_copy_and_reports_partial_result(t
     assert first.read_bytes() == b"synthetic bytes"
     assert second.read_bytes() == b"second synthetic photo"
 
-
-
 def test_export_includes_photos_beyond_first_album_page(tmp_path):
     library, root, first, person = album(tmp_path)
     expected = {b"synthetic bytes"}
