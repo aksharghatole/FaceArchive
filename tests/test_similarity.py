@@ -1,6 +1,7 @@
 import random
+from io import BytesIO
 
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 
 from facearchive.similarity import SimilarityIndex, visual_hash
 
@@ -84,3 +85,31 @@ def test_cancelled_review_skips_candidate_sorting():
 
     assert list(index.review_pairs(cancelled)) == []
     assert calls == 2
+
+
+def test_visual_hash_normalizes_exif_orientation():
+    image = Image.new("RGB", (160, 120), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((12, 10, 70, 108), fill="navy")
+    draw.ellipse((88, 24, 148, 84), fill="orange")
+    exif = image.getexif()
+    exif[274] = 6
+    encoded = BytesIO()
+    image.save(encoded, format="JPEG", quality=95, exif=exif)
+    encoded.seek(0)
+
+    with Image.open(encoded) as loaded:
+        assert visual_hash(loaded) == visual_hash(ImageOps.exif_transpose(loaded))
+
+
+def test_visual_hash_survives_jpeg_recompression():
+    image = Image.new("RGB", (160, 120), "white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((12, 10, 70, 108), fill="navy")
+    draw.ellipse((88, 24, 148, 84), fill="orange")
+    encoded = BytesIO()
+    image.save(encoded, format="JPEG", quality=92)
+    encoded.seek(0)
+
+    with Image.open(encoded) as recompressed:
+        assert visual_hash(image) == visual_hash(recompressed)
