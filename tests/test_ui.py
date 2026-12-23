@@ -226,3 +226,26 @@ def test_similarity_scan_review_candidates(tmp_path, monkeypatch):
     assert len(shown) == 1
     assert "0 differing bits" in shown[0]
     window.close()
+
+
+
+def test_close_during_album_export_requests_cancel_without_destroying_window(tmp_path, monkeypatch):
+    from threading import Event
+    from types import SimpleNamespace
+
+    from PySide6.QtGui import QCloseEvent
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    window = Window(Library(tmp_path / "data"))
+    cancelled = Event()
+    window.export_worker = SimpleNamespace(isRunning=lambda: True, cancelled=cancelled)
+
+    event = QCloseEvent()
+    window.closeEvent(event)
+
+    assert not event.isAccepted()
+    assert cancelled.is_set()
+    window.export_worker = None
+    window.close()
+    app.processEvents()
