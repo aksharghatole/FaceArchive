@@ -197,3 +197,17 @@ def test_export_includes_photos_beyond_first_album_page(tmp_path):
     assert len(exported) == 131
     assert {path.read_bytes() for path in exported} == expected
     assert first.read_bytes() == b"synthetic bytes"
+
+
+def test_replaced_source_identity_is_skipped_and_partial_output_removed(tmp_path, monkeypatch):
+    import facearchive.export as export_module
+
+    library, _, photo, person = album(tmp_path)
+    monkeypatch.setattr(export_module.os.path, "samestat", lambda _opened, _current: False)
+
+    result = export_person(library, person, tmp_path)
+
+    assert result.copied == 0
+    assert result.skipped == 1
+    assert list(result.directory.iterdir()) == []
+    assert photo.read_bytes() == b"synthetic bytes"
