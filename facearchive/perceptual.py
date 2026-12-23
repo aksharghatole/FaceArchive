@@ -28,9 +28,11 @@ def perceptual_hash(image: Image.Image) -> int:
     # Exclude the DC coefficient so global brightness does not dominate.
     values = coefficients.flatten()[1:]
     median = float(np.median(values))
-    bits = coefficients.flatten() > median
+    # Encode only the 63 AC coefficients. Including DC would make overall
+    # brightness dominate the hash and waste one bit on a constant offset.
+    bits = values > median
     result = 0
-    for bit in bits[: HASH_SIZE * HASH_SIZE]:
+    for bit in bits:
         result = (result << 1) | int(bit)
     return result
 
