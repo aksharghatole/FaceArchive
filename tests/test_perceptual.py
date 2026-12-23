@@ -101,3 +101,14 @@ def test_candidate_pairs_preserves_all_qualifying_pairs_for_each_supported_thres
         }
         actual = set(candidate_pairs(hashes, max_distance=threshold, max_candidates=500_000))
         assert expected <= actual
+
+
+def test_perceptual_hash_excludes_dc_brightness_coefficient():
+    dark = Image.new("L", (64, 64), 24)
+    bright = Image.new("L", (64, 64), 224)
+
+    dark_hash = perceptual_hash(dark)
+    bright_hash = perceptual_hash(bright)
+
+    assert dark_hash == bright_hash
+    assert bright_hash < 1 << 63
