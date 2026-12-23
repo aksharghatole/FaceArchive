@@ -27,6 +27,11 @@ def perceptual_hash(image: Image.Image) -> int:
 
     # Exclude the DC coefficient so global brightness does not dominate.
     values = coefficients.flatten()[1:]
+    # Constant or nearly constant images can leave tiny floating-point AC
+    # residuals after the DCT. Normalize those numerical artifacts to zero
+    # relative to the DC magnitude so uniform brightness cannot alter bits.
+    dc_scale = max(abs(float(coefficients[0, 0])), 1.0)
+    values = np.where(np.abs(values) <= dc_scale * 1e-6, 0.0, values)
     median = float(np.median(values))
     # Encode only the 63 AC coefficients. Including DC would make overall
     # brightness dominate the hash and waste one bit on a constant offset.
