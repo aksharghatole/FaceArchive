@@ -41,6 +41,24 @@ def test_incremental_cache(tmp_path):
     assert load_similarity_index(library, lambda: False).candidates(0) == {}
     assert run() == 1
     assert run() == 0
+    # Four rows are present, but one stale value would otherwise hide matches.
+    with library.connect() as db:
+        db.execute(
+            "UPDATE photo_similarity_bands SET value = value ^ 1 WHERE photo_id = 1 AND band = 2"
+        )
+    assert run() == 1
+    with library.connect() as db:
+        cached = db.execute(
+            "SELECT hash FROM photo_similarity WHERE photo_id = 1"
+        ).fetchone()["hash"]
+        bands = db.execute(
+            "SELECT band, value FROM photo_similarity_bands WHERE photo_id = 1 ORDER BY band"
+        ).fetchall()
+    expected = int.from_bytes(cached, "big")
+    assert [(row["band"], row["value"]) for row in bands] == [
+        (band, (expected >> (16 * band)) & 0xFFFF) for band in range(4)
+    ]
+    assert run() == 0
     library.remove_folder(folder)
     with library.connect() as db:
         assert db.execute("SELECT count(*) FROM photo_similarity").fetchone()[0] == 0
