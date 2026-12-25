@@ -183,13 +183,18 @@ def scan_similarity(library, cancelled, progress, report_issue):
                         (row["id"],),
                     )
                     db.executemany(
-                        "INSERT INTO photo_similarity_bands(photo_id, band, value) VALUES (?, ?, ?)",
+                        """
+                        INSERT INTO photo_similarity_bands(photo_id, band, value)
+                        VALUES (?, ?, ?)
+                        """,
                         [(row["id"], band, part) for band, part in _band_values(value)],
                     )
                 total += 1
                 progress(total)
             after = rows[-1]["id"]
     return total
+
+
 def load_similarity_index(library, cancelled):
     """Build an index from current-version hashes matching indexed photo identity."""
     index = SimilarityIndex()
