@@ -340,3 +340,38 @@ def test_date_backfill_keeps_face_assignments_and_reuses_thumbnail(archive, monk
     assert library.photos(None, 1)[0]["captured_on"] is not None
     assert library.people()[0]["total"] == 1
     assert engine.calls == 1
+
+
+def test_similarity_review_keeps_only_requested_candidates(tmp_path, monkeypatch):
+    import facearchive.similarity as similarity
+
+    library = Library(tmp_path / "library")
+    with library.connect() as db:
+        folder = db.execute("INSERT INTO folders(path) VALUES (?)", (str(tmp_path),)).lastrowid
+        for photo_id in range(1, 1001):
+            db.execute(
+                "INSERT INTO photos(id,folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?,?)",
+                (photo_id, folder, str(tmp_path / f"{photo_id}.png"), 100, 200, "unused"),
+            )
+            db.execute(
+                "INSERT INTO photo_similarity VALUES (?,?,?,?,?)",
+                (photo_id, 100, 200, HASH_VERSION, (photo_id % 4).to_bytes(8, "big")),
+            )
+            value = photo_id % 4
+            db.executemany(
+                "INSERT INTO photo_similarity_bands(photo_id, band, value) VALUES (?, ?, ?)",
+                [(photo_id, band, (value >> (16 * band)) & 0xFFFF) for band in range(4)],
+            )
+
+    pushes = 0
+    original_push = similarity.heapq.heappush
+
+    def track_push(heap, item):
+        nonlocal pushes
+        pushes += 1
+        original_push(heap, item)
+
+    monkeypatch.setattr(similarity.heapq, "heappush", track_push)
+    results = similar_photos(library, 1, lambda: False, limit=3)
+    assert [row[1] for row in results] == [5, 9, 13]
+    assert pushes == 3
