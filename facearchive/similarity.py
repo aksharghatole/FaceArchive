@@ -131,7 +131,11 @@ def scan_similarity(library, cancelled, progress, report_issue):
         db.create_function(
             "similarity_band",
             2,
-            lambda raw, band: (int.from_bytes(raw, "big") >> (16 * band)) & 0xFFFF,
+            lambda raw, band: (
+                (int.from_bytes(raw, "big") >> (16 * band)) & 0xFFFF
+                if isinstance(raw, bytes) and len(raw) == 8
+                else -1
+            ),
         )
         while not cancelled():
             rows = db.execute(
