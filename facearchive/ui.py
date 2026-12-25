@@ -177,6 +177,7 @@ class Window(QMainWindow):
         super().__init__()
         self.library = library
         self.worker = None
+        self.export_worker = None
         self.scan_report = ""
         self.pages = [None]
         self.next_cursor = None
@@ -499,6 +500,7 @@ class Window(QMainWindow):
             return
         settings.setValue("export/destination", chosen)
         worker = ExportThread(self.library, person, chosen, self)
+        self.export_worker = worker
         progress = QProgressDialog("Copying the entire person album…", "Cancel", 0, 0, self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
         progress.setMinimumDuration(0)
@@ -514,6 +516,7 @@ class Window(QMainWindow):
         worker.start()
         loop.exec()
         worker.wait()
+        self.export_worker = None
         progress.close()
         if worker.error:
             QMessageBox.warning(self, "Export failed", worker.error)
@@ -734,6 +737,10 @@ class Window(QMainWindow):
         if self.worker is not None:
             self.cancel_scan()
             self.statusBar().showMessage("Stopping scan. Close the window when it finishes.")
+            event.ignore()
+        elif self.export_worker is not None and self.export_worker.isRunning():
+            self.export_worker.cancelled.set()
+            self.statusBar().showMessage("Stopping export. Close the window when it finishes.")
             event.ignore()
         else:
             event.accept()
