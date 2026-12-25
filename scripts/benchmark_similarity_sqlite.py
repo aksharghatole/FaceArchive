@@ -34,9 +34,7 @@ def benchmark(size: int, queries: int, seed: int) -> dict[str, int | float]:
     with tempfile.TemporaryDirectory(prefix="facearchive-similarity-") as temporary:
         library = Library(Path(temporary) / "library")
         with library.connect() as db:
-            folder = db.execute(
-                "INSERT INTO folders(path) VALUES (?)", (temporary,)
-            ).lastrowid
+            folder = db.execute("INSERT INTO folders(path) VALUES (?)", (temporary,)).lastrowid
             db.executemany(
                 """
                 INSERT INTO photos(id, folder_id, path, mtime, size, thumbnail)
@@ -49,10 +47,7 @@ def benchmark(size: int, queries: int, seed: int) -> dict[str, int | float]:
                 INSERT INTO photo_similarity(photo_id, mtime, size, version, hash)
                 VALUES (?, 1, 1, ?, ?)
                 """,
-                (
-                    (i + 1, HASH_VERSION, value.to_bytes(8, "big"))
-                    for i, value in enumerate(values)
-                ),
+                ((i + 1, HASH_VERSION, value.to_bytes(8, "big")) for i, value in enumerate(values)),
             )
             db.executemany(
                 """
@@ -94,8 +89,7 @@ def benchmark(size: int, queries: int, seed: int) -> dict[str, int | float]:
                 latencies.append(time.perf_counter() - started)
                 candidate_total += len(rows)
                 match_total += sum(
-                    (anchor ^ int.from_bytes(row["hash"], "big")).bit_count() <= 3
-                    for row in rows
+                    (anchor ^ int.from_bytes(row["hash"], "big")).bit_count() <= 3 for row in rows
                 )
         _, peak_python_bytes = tracemalloc.get_traced_memory()
         tracemalloc.stop()
@@ -122,10 +116,12 @@ def main() -> None:
     args = parser.parse_args()
     if not args.sizes or any(size < 1 for size in args.sizes) or args.queries < 1:
         parser.error("sizes and query count must be positive")
-    print(json.dumps(
-        [benchmark(size, args.queries, args.seed) for size in args.sizes],
-        indent=2,
-    ))
+    print(
+        json.dumps(
+            [benchmark(size, args.queries, args.seed) for size in args.sizes],
+            indent=2,
+        )
+    )
 
 
 if __name__ == "__main__":
