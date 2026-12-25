@@ -9,6 +9,7 @@ from facearchive.duplicates import find_duplicates
 from facearchive.library import SCHEMA, Library
 from facearchive.recognition import Recognition
 from facearchive.scanner import scan
+from facearchive.similarity import HASH_VERSION, similar_photos
 
 
 @pytest.fixture
