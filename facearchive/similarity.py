@@ -117,21 +117,31 @@ def hash_photo(path, mtime, size, cancelled):
         return value
 
 
+def _band_values(value):
+    """Return the four exact 16-bit bands used for indexed candidate lookup."""
+    return [(band, (value >> (16 * band)) & 0xFFFF) for band in range(4)]
+
+
 def scan_similarity(library, cancelled, progress, report_issue):
-    """Populate missing or stale hashes in bounded batches; never alter originals."""
+    """Populate hashes and their indexed bands in bounded, resumable batches."""
     after = total = 0
     with library.connect() as db:
         while not cancelled():
             rows = db.execute(
                 """
-                SELECT p.id, p.path, p.mtime, p.size FROM photos p
-                LEFT JOIN photo_similarity h ON h.photo_id = p.id
+                SELECT p.id, p.path, p.mtime, p.size,
+                    CASE WHEN h.mtime = p.mtime AND h.size = p.size
+                        AND h.version = ? AND typeof(h.hash) = 'blob'
+                        AND length(h.hash) = 8 THEN h.hash END AS cached_hash
+                FROM photos p LEFT JOIN photo_similarity h ON h.photo_id = p.id
                 WHERE p.id > ? AND (h.photo_id IS NULL OR h.mtime != p.mtime
                     OR h.size != p.size OR h.version != ?
-                    OR typeof(h.hash) != 'blob' OR length(h.hash) != 8)
+                    OR typeof(h.hash) != 'blob' OR length(h.hash) != 8
+                    OR (SELECT count(*) FROM photo_similarity_bands b
+                        WHERE b.photo_id = h.photo_id) != 4)
                 ORDER BY p.id LIMIT 32
                 """,
-                (after, HASH_VERSION),
+                (HASH_VERSION, after, HASH_VERSION),
             ).fetchall()
             if not rows:
                 break
@@ -139,17 +149,21 @@ def scan_similarity(library, cancelled, progress, report_issue):
                 if cancelled():
                     break
                 path = Path(row["path"])
-                try:
-                    value = hash_photo(path, row["mtime"], row["size"], cancelled)
-                except (OSError, ValueError, Image.DecompressionBombError) as error:
-                    report_issue("Visual similarity", path, error)
-                    continue
+                cached = row["cached_hash"]
+                if isinstance(cached, bytes) and len(cached) == 8:
+                    value = int.from_bytes(cached, "big")
+                else:
+                    try:
+                        value = hash_photo(path, row["mtime"], row["size"], cancelled)
+                    except (OSError, ValueError, Image.DecompressionBombError) as error:
+                        report_issue("Visual similarity", path, error)
+                        continue
                 if cancelled():
                     break
                 if value is None:
                     continue
                 with db:
-                    cursor = db.execute(
+                    db.execute(
                         """
                         INSERT OR REPLACE INTO photo_similarity
                         SELECT id, mtime, size, ?, ? FROM photos
@@ -164,12 +178,18 @@ def scan_similarity(library, cancelled, progress, report_issue):
                             row["size"],
                         ),
                     )
-                total += cursor.rowcount
+                    db.execute(
+                        "DELETE FROM photo_similarity_bands WHERE photo_id = ?",
+                        (row["id"],),
+                    )
+                    db.executemany(
+                        "INSERT INTO photo_similarity_bands(photo_id, band, value) VALUES (?, ?, ?)",
+                        [(row["id"], band, part) for band, part in _band_values(value)],
+                    )
+                total += 1
                 progress(total)
             after = rows[-1]["id"]
     return total
-
-
 def load_similarity_index(library, cancelled):
     """Build an index from current-version hashes matching indexed photo identity."""
     index = SimilarityIndex()
@@ -192,10 +212,10 @@ def load_similarity_index(library, cancelled):
 
 
 def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
-    """Return bounded (distance, id, path, thumbnail) matches to one cached photo.
+    """Return bounded, indexed (distance, id, path, thumbnail) review matches.
 
-    None means there is no current anchor hash. Search the cache in a consistent
-    read transaction; never reopen originals or build a full in-memory index.
+    Candidate retrieval uses the four-band SQLite index. At distance <= 3,
+    every true match shares at least one 16-bit band with the anchor.
     """
     if limit < 1 or not 0 <= distance <= 3:
         raise ValueError("Invalid similarity review bounds")
@@ -214,26 +234,36 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
         if anchor is None:
             return None
         value = int.from_bytes(anchor["hash"], "big")
-
-        def matches():
-            rows = db.execute(
-                """
-                SELECT p.id, h.hash
-                FROM photo_similarity h JOIN photos p ON p.id = h.photo_id
-                WHERE p.id != ? AND h.version = ? AND h.mtime = p.mtime
-                    AND h.size = p.size AND typeof(h.hash) = 'blob' AND length(h.hash) = 8
-                """,
-                (photo_id, HASH_VERSION),
-            )
-            for row in rows:
-                if cancelled():
-                    return
-                delta = (value ^ int.from_bytes(row["hash"], "big")).bit_count()
-                if delta <= distance:
-                    yield delta, row["id"]
-
+        indexed = db.execute(
+            "SELECT count(*) FROM photo_similarity_bands WHERE photo_id = ?",
+            (photo_id,),
+        ).fetchone()[0]
+        if indexed != 4:
+            return []
+        rows = db.execute(
+            """
+            SELECT DISTINCT p.id, h.hash
+            FROM photo_similarity_bands anchor_band
+            JOIN photo_similarity_bands candidate_band
+              ON candidate_band.band = anchor_band.band
+             AND candidate_band.value = anchor_band.value
+            JOIN photo_similarity h ON h.photo_id = candidate_band.photo_id
+            JOIN photos p ON p.id = h.photo_id
+            WHERE anchor_band.photo_id = ? AND candidate_band.photo_id != ?
+              AND h.version = ? AND h.mtime = p.mtime AND h.size = p.size
+              AND typeof(h.hash) = 'blob' AND length(h.hash) = 8
+            """,
+            (photo_id, photo_id, HASH_VERSION),
+        )
+        matches = []
+        for row in rows:
+            if cancelled():
+                return []
+            delta = (value ^ int.from_bytes(row["hash"], "big")).bit_count()
+            if delta <= distance:
+                matches.append((delta, row["id"]))
         result = []
-        for delta, match_id in heapq.nsmallest(limit, matches()):
+        for delta, match_id in heapq.nsmallest(limit, matches):
             if cancelled():
                 return []
             row = db.execute(

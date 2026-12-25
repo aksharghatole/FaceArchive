@@ -79,6 +79,10 @@ def test_bounded_review_uses_current_hashes(tmp_path):
                 "INSERT INTO photo_similarity VALUES (?,?,?,?,?)",
                 (i, 100, 200, HASH_VERSION, value.to_bytes(8, "big")),
             )
+            db.executemany(
+                "INSERT INTO photo_similarity_bands(photo_id, band, value) VALUES (?, ?, ?)",
+                [(i, band, (value >> (16 * band)) & 0xFFFF) for band in range(4)],
+            )
         db.execute("UPDATE photo_similarity SET version = 'old' WHERE photo_id = 6")
         db.execute("UPDATE photos SET mtime = 101 WHERE id = 7")
 
@@ -95,3 +99,41 @@ def test_bounded_review_uses_current_hashes(tmp_path):
         db.execute("UPDATE photo_similarity SET hash = '12345678' WHERE photo_id = 3")
     assert similar_photos(library, 3, lambda: False) is None
     assert [row[1] for row in similar_photos(library, 1, lambda: False)] == [2, 4]
+
+
+
+def test_existing_hashes_backfill_sqlite_bands_without_rehashing(tmp_path, monkeypatch):
+    library = Library(tmp_path / "library")
+    path = str(tmp_path / "not-needed.jpg")
+    with library.connect() as db:
+        folder = db.execute(
+            "INSERT INTO folders(path) VALUES (?)", (str(tmp_path),)
+        ).lastrowid
+        photo = db.execute(
+            "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
+            (folder, path, 123, 456, "unused"),
+        ).lastrowid
+        value = 0x1234567890ABCDEF
+        db.execute(
+            "INSERT INTO photo_similarity VALUES (?,?,?,?,?)",
+            (photo, 123, 456, HASH_VERSION, value.to_bytes(8, "big")),
+        )
+
+    def should_not_hash(*_args):
+        raise AssertionError("a current cached hash should only need band backfill")
+
+    monkeypatch.setattr("facearchive.similarity.hash_photo", should_not_hash)
+    assert scan_similarity(library, lambda: False, lambda _total: None, print) == 1
+    with library.connect() as db:
+        assert db.execute(
+            "SELECT count(*) FROM photo_similarity_bands WHERE photo_id = ?", (photo,)
+        ).fetchone()[0] == 4
+        plan = db.execute(
+            """
+            EXPLAIN QUERY PLAN
+            SELECT photo_id FROM photo_similarity_bands
+            WHERE band = 0 AND value = ?
+            """,
+            ((value & 0xFFFF),),
+        ).fetchall()
+    assert any("photo_similarity_band_lookup" in row[3] for row in plan)
