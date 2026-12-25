@@ -51,6 +51,18 @@ CREATE TABLE photo_similarity (
 PRAGMA user_version = 4;
 """
 
+SIMILARITY_BANDS_MIGRATION = """
+CREATE TABLE photo_similarity_bands (
+    photo_id INTEGER NOT NULL REFERENCES photo_similarity ON DELETE CASCADE,
+    band INTEGER NOT NULL CHECK (band BETWEEN 0 AND 3),
+    value INTEGER NOT NULL CHECK (value BETWEEN 0 AND 65535),
+    PRIMARY KEY (photo_id, band)
+);
+CREATE INDEX photo_similarity_band_lookup
+ON photo_similarity_bands(band, value, photo_id);
+PRAGMA user_version = 5;
+"""
+
 DUPLICATE_FILTER = """
 p.content_hash IS NOT NULL AND EXISTS (
     SELECT 1 FROM photos copy WHERE copy.content_hash = p.content_hash
@@ -68,11 +80,15 @@ class Library:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode = WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
-            if version not in (0, 1, 2, 3, 4):
+            if version not in (0, 1, 2, 3, 4, 5):
                 raise RuntimeError(f"Unsupported library version {version}")
-            migrations = (SCHEMA, DUPLICATE_MIGRATION, TIMELINE_MIGRATION, SIMILARITY_MIGRATION)[
-                version:
-            ]
+            migrations = (
+                SCHEMA,
+                DUPLICATE_MIGRATION,
+                TIMELINE_MIGRATION,
+                SIMILARITY_MIGRATION,
+                SIMILARITY_BANDS_MIGRATION,
+            )[version:]
             if migrations:
                 db.executescript("BEGIN;\n" + "\n".join(migrations) + "\nCOMMIT;")
 
