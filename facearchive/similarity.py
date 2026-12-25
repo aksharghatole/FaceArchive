@@ -260,15 +260,24 @@ def similar_photos(library, photo_id, cancelled, *, limit=51, distance=3):
             """,
             (photo_id, photo_id, HASH_VERSION),
         )
-        matches = []
+        # Keep only the best requested results while streaming candidates.
+        # Dense hash buckets can contain many matches; retaining every match
+        # here would make the review limit ineffective for memory usage.
+        best = []
         for row in rows:
             if cancelled():
                 return []
             delta = (value ^ int.from_bytes(row["hash"], "big")).bit_count()
-            if delta <= distance:
-                matches.append((delta, row["id"]))
+            if delta > distance:
+                continue
+            match_id = row["id"]
+            candidate = (-delta, -match_id, delta, match_id)
+            if len(best) < limit:
+                heapq.heappush(best, candidate)
+            elif (delta, match_id) < (best[0][2], best[0][3]):
+                heapq.heapreplace(best, candidate)
         result = []
-        for delta, match_id in heapq.nsmallest(limit, matches):
+        for delta, match_id in sorted((item[2], item[3]) for item in best):
             if cancelled():
                 return []
             row = db.execute(
