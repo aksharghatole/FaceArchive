@@ -228,9 +228,7 @@ def test_similarity_scan_review_candidates(tmp_path, monkeypatch):
     window.close()
 
 
-def test_close_during_album_export_requests_cancel_without_destroying_window(
-    tmp_path, monkeypatch
-):
+def test_close_during_album_export_requests_cancel_without_destroying_window(tmp_path, monkeypatch):
     from threading import Event
     from types import SimpleNamespace
 
