@@ -126,6 +126,13 @@ def scan_similarity(library, cancelled, progress, report_issue):
     """Populate hashes and their indexed bands in bounded, resumable batches."""
     after = total = 0
     with library.connect() as db:
+        # Validate cached bands against the authoritative hash, not just their
+        # row count. A stale but complete band set can silently hide matches.
+        db.create_function(
+            "similarity_band",
+            2,
+            lambda raw, band: (int.from_bytes(raw, "big") >> (16 * band)) & 0xFFFF,
+        )
         while not cancelled():
             rows = db.execute(
                 """
@@ -138,7 +145,12 @@ def scan_similarity(library, cancelled, progress, report_issue):
                     OR h.size != p.size OR h.version != ?
                     OR typeof(h.hash) != 'blob' OR length(h.hash) != 8
                     OR (SELECT count(*) FROM photo_similarity_bands b
-                        WHERE b.photo_id = h.photo_id) != 4)
+                        WHERE b.photo_id = h.photo_id) != 4
+                    OR EXISTS (
+                        SELECT 1 FROM photo_similarity_bands b
+                        WHERE b.photo_id = h.photo_id
+                          AND b.value != similarity_band(h.hash, b.band)
+                    ))
                 ORDER BY p.id LIMIT 32
                 """,
                 (HASH_VERSION, after, HASH_VERSION),
