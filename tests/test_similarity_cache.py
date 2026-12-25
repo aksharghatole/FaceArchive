@@ -101,14 +101,11 @@ def test_bounded_review_uses_current_hashes(tmp_path):
     assert [row[1] for row in similar_photos(library, 1, lambda: False)] == [2, 4]
 
 
-
 def test_existing_hashes_backfill_sqlite_bands_without_rehashing(tmp_path, monkeypatch):
     library = Library(tmp_path / "library")
     path = str(tmp_path / "not-needed.jpg")
     with library.connect() as db:
-        folder = db.execute(
-            "INSERT INTO folders(path) VALUES (?)", (str(tmp_path),)
-        ).lastrowid
+        folder = db.execute("INSERT INTO folders(path) VALUES (?)", (str(tmp_path),)).lastrowid
         photo = db.execute(
             "INSERT INTO photos(folder_id,path,mtime,size,thumbnail) VALUES (?,?,?,?,?)",
             (folder, path, 123, 456, "unused"),
@@ -125,9 +122,12 @@ def test_existing_hashes_backfill_sqlite_bands_without_rehashing(tmp_path, monke
     monkeypatch.setattr("facearchive.similarity.hash_photo", should_not_hash)
     assert scan_similarity(library, lambda: False, lambda _total: None, print) == 1
     with library.connect() as db:
-        assert db.execute(
-            "SELECT count(*) FROM photo_similarity_bands WHERE photo_id = ?", (photo,)
-        ).fetchone()[0] == 4
+        assert (
+            db.execute(
+                "SELECT count(*) FROM photo_similarity_bands WHERE photo_id = ?", (photo,)
+            ).fetchone()[0]
+            == 4
+        )
         plan = db.execute(
             """
             EXPLAIN QUERY PLAN
